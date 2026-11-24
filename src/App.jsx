@@ -1326,6 +1326,25 @@ function formatearFecha(iso) {
 // recibida se SUMA automáticamente al stock en Shopify.
 function PedidosTab({ porPedir, pendientesAprob, aprobados, enCamino, backOrders, productos, cargando, onRefrescar, onMarcarPorPedir, onPonerCantidad, onAprobarTodo, onAprobarUno, onQuitar, onDescartar, onAbrirPedido, onAbrirRecibir, onAbrirBackorder }) {
   const [busca, setBusca] = useState("");
+  const [copiadoId, setCopiadoId] = useState(null);
+
+  const mensajeProveedor = (p) => `Hola, necesitaríamos ${p.pedido?.cantidad ?? ""} ${p.nombre}. ¡Muchas gracias!`.replace("  ", " ");
+
+  async function copiarMensaje(p) {
+    const texto = mensajeProveedor(p);
+    try {
+      await navigator.clipboard.writeText(texto);
+    } catch {
+      const ta = document.createElement("textarea");
+      ta.value = texto;
+      document.body.appendChild(ta);
+      ta.select();
+      document.execCommand("copy");
+      document.body.removeChild(ta);
+    }
+    setCopiadoId(p.id);
+    setTimeout(() => setCopiadoId(null), 2500);
+  }
 
   const yaListados = new Set([...porPedir, ...pendientesAprob, ...aprobados, ...enCamino, ...backOrders].map((p) => p.id));
   const candidatos = busca.trim()
@@ -1435,6 +1454,10 @@ function PedidosTab({ porPedir, pendientesAprob, aprobados, enCamino, backOrders
                   <Badge tone="ok">✓ Aprobado: pedir {p.pedido?.cantidad ?? "—"}</Badge>
                   <span className="text-xs text-[#8A8368]">quedan {p.stock}</span>
                 </div>
+                <p className="text-xs italic text-[#8A8368] mt-1.5">"{mensajeProveedor(p)}"</p>
+                <button onClick={() => copiarMensaje(p)} className="mt-1 text-xs font-medium text-[#4B6B4F] underline underline-offset-2 hover:opacity-80">
+                  {copiadoId === p.id ? "✓ Copiado" : "Copiar mensaje"}
+                </button>
               </div>
               <div className="flex items-center gap-1 shrink-0">
                 <button onClick={() => onAbrirPedido(p)} className="text-xs font-medium bg-[#C89B3C] text-white px-3 py-1.5 rounded-lg hover:opacity-90 transition">
