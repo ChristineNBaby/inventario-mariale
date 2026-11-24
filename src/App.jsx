@@ -874,13 +874,15 @@ export default function App() {
   const pedidosEnCamino = productosFisicos.filter((p) => p.pedido?.estado === "pedido");
   const backOrders = productosFisicos.filter((p) => p.pedido?.estado === "backorder");
   // Pendiente de aprobación: Yeimi ya puso la cantidad, falta que la Dra. apruebe.
-  const pendientesAprob = productosFisicos.filter((p) => p.pedido?.estado === "pendiente");
+  // ATMA es el proveedor prioritario: sus productos van primero y con estrella.
+  const atmaPrimero = (a, b) => Number(!!b.esAtma) - Number(!!a.esAtma);
+  const pendientesAprob = productosFisicos.filter((p) => p.pedido?.estado === "pendiente").sort(atmaPrimero);
   // Aprobados por la Dra.: ya se pueden pedir (esperan a que Yeimi los ordene).
-  const aprobados = productosFisicos.filter((p) => p.pedido?.estado === "aprobado");
+  const aprobados = productosFisicos.filter((p) => p.pedido?.estado === "aprobado").sort(atmaPrimero);
   const porPedir = productosFisicos.filter(
     (p) => !["pendiente", "aprobado", "pedido", "backorder", "descartado"].includes(p.pedido?.estado) &&
       (p.stock < UMBRAL_PEDIDO || p.pedido?.estado === "por_pedir")
-  );
+  ).sort(atmaPrimero);
   const pendientes = porPedir.length + pendientesAprob.length + aprobados.length + pedidosEnCamino.length;
 
   // Reporte agrupado por día
@@ -1374,7 +1376,7 @@ function PedidosTab({ porPedir, pendientesAprob, aprobados, enCamino, backOrders
             <div key={p.id} className="bg-white rounded-xl border border-[#E4DFCE] p-3 flex items-center gap-3">
               <FotoMini p={p} />
               <div className="flex-1 min-w-0">
-                <p className="font-medium text-sm text-[#2F4A33] truncate">{p.nombre}</p>
+                <p className="font-medium text-sm text-[#2F4A33] truncate">{p.esAtma && <span className="text-[#C89B3C]" title="ATMA: pedir con prioridad">★ </span>}{p.nombre}</p>
                 <div className="flex items-center gap-2 mt-1 flex-wrap">
                   <Badge tone="low">Quedan {p.stock}</Badge>
                   {p.pedido?.estado === "por_pedir" && <Badge>Marcado a mano</Badge>}
@@ -1415,7 +1417,7 @@ function PedidosTab({ porPedir, pendientesAprob, aprobados, enCamino, backOrders
             <div key={p.id} className="bg-white rounded-xl border border-[#6B4E71]/35 p-3 flex items-center gap-3">
               <FotoMini p={p} />
               <div className="flex-1 min-w-0">
-                <p className="font-medium text-sm text-[#2F4A33] truncate">{p.nombre}</p>
+                <p className="font-medium text-sm text-[#2F4A33] truncate">{p.esAtma && <span className="text-[#C89B3C]" title="ATMA: pedir con prioridad">★ </span>}{p.nombre}</p>
                 <div className="flex items-center gap-2 mt-1 flex-wrap">
                   <Badge tone="pedido">Pedir: {p.pedido?.cantidad ?? "—"}</Badge>
                   <span className="text-xs text-[#8A8368]">quedan {p.stock}</span>
@@ -1449,7 +1451,7 @@ function PedidosTab({ porPedir, pendientesAprob, aprobados, enCamino, backOrders
             <div key={p.id} className="bg-white rounded-xl border border-[#4B6B4F]/35 p-3 flex items-center gap-3">
               <FotoMini p={p} />
               <div className="flex-1 min-w-0">
-                <p className="font-medium text-sm text-[#2F4A33] truncate">{p.nombre}</p>
+                <p className="font-medium text-sm text-[#2F4A33] truncate">{p.esAtma && <span className="text-[#C89B3C]" title="ATMA: pedir con prioridad">★ </span>}{p.nombre}</p>
                 <div className="flex items-center gap-2 mt-1 flex-wrap">
                   <Badge tone="ok">✓ Aprobado: pedir {p.pedido?.cantidad ?? "—"}</Badge>
                   <span className="text-xs text-[#8A8368]">quedan {p.stock}</span>
@@ -1484,7 +1486,7 @@ function PedidosTab({ porPedir, pendientesAprob, aprobados, enCamino, backOrders
             <div key={p.id} className="bg-white rounded-xl border border-[#E4DFCE] p-3 flex items-center gap-3">
               <FotoMini p={p} />
               <div className="flex-1 min-w-0">
-                <p className="font-medium text-sm text-[#2F4A33] truncate">{p.nombre}</p>
+                <p className="font-medium text-sm text-[#2F4A33] truncate">{p.esAtma && <span className="text-[#C89B3C]" title="ATMA: pedir con prioridad">★ </span>}{p.nombre}</p>
                 <p className="text-xs text-[#8A8368] mt-0.5">
                   Pedidas: {p.pedido?.cantidad ?? "?"}{p.pedido?.fecha ? ` · ${formatearFecha(p.pedido.fecha)}` : ""} · stock {p.stock}
                 </p>
@@ -1514,7 +1516,7 @@ function PedidosTab({ porPedir, pendientesAprob, aprobados, enCamino, backOrders
             <div key={p.id} className="bg-white rounded-xl border border-[#E4DFCE] p-3 flex items-center gap-3">
               <FotoMini p={p} />
               <div className="flex-1 min-w-0">
-                <p className="font-medium text-sm text-[#2F4A33] truncate">{p.nombre}</p>
+                <p className="font-medium text-sm text-[#2F4A33] truncate">{p.esAtma && <span className="text-[#C89B3C]" title="ATMA: pedir con prioridad">★ </span>}{p.nombre}</p>
                 <div className="flex items-center gap-2 mt-1 flex-wrap">
                   <Badge tone="servicio">
                     {p.pedido?.hastaFecha ? `Regresa: ${formatearFecha(p.pedido.hastaFecha)}` : "Hasta confirmación"}

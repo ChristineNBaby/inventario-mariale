@@ -43,6 +43,7 @@ export default async function handler(req, res) {
               id
               title
               vendor
+              tags
               featuredImage { url }
               metafield(namespace: "inventario", key: "pedido") { value }
               variants(first: 1) {
@@ -85,6 +86,7 @@ export default async function handler(req, res) {
           metodoPago: "Efectivo",
           stock: esProducto ? cantidad : null,
           foto: node.featuredImage?.url || null,
+          esAtma: /atma/i.test(node.title) || (node.tags || []).includes("proveedor-atma"),
           pedido: esProducto ? parsePedido(node.metafield?.value) : null,
         };
       });
