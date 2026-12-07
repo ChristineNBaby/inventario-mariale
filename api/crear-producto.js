@@ -11,6 +11,7 @@
 // Un "servicio" (consulta, terapia…) se crea SIN seguimiento de inventario.
 //
 // Body: { nombre, precio, tipo: "producto"|"servicio", stock }
+import { randomUUID } from "node:crypto";
 import { leerConfig, shopifyGraphql } from "./_shopify.js";
 
 const SHOPIFY_LOCATION_CLINICA = "gid://shopify/Location/79362425046"; // Clínica
@@ -42,8 +43,8 @@ export default async function handler(req, res) {
     // 1. Crear el producto activo (con su variante por defecto).
     const creado = await shopifyGraphql(
       config,
-      `mutation($input: ProductInput!) {
-        productCreate(input: $input) {
+      `mutation($product: ProductCreateInput!) {
+        productCreate(product: $product) {
           product {
             id
             variants(first: 1) { nodes { id inventoryItem { id } } }
@@ -51,7 +52,7 @@ export default async function handler(req, res) {
           userErrors { field message }
         }
       }`,
-      { input: { title: titulo, status: "ACTIVE" } }
+      { product: { title: titulo, status: "ACTIVE" } }
     );
     const errC = creado?.productCreate?.userErrors;
     if (errC && errC.length > 0) {
@@ -90,12 +91,12 @@ export default async function handler(req, res) {
       // Activa el inventory item en la ubicación Clínica (si ya estaba, no pasa nada).
       const activado = await shopifyGraphql(
         config,
-        `mutation($inventoryItemId: ID!, $locationId: ID!) {
-          inventoryActivate(inventoryItemId: $inventoryItemId, locationId: $locationId) {
+        `mutation($inventoryItemId: ID!, $locationId: ID!, $key: String!) {
+          inventoryActivate(inventoryItemId: $inventoryItemId, locationId: $locationId) @idempotent(key: $key) {
             userErrors { field message }
           }
         }`,
-        { inventoryItemId, locationId: SHOPIFY_LOCATION_CLINICA }
+        { inventoryItemId, locationId: SHOPIFY_LOCATION_CLINICA, key: randomUUID() }
       );
       const errA = activado?.inventoryActivate?.userErrors;
       if (errA && errA.length > 0) {
@@ -105,8 +106,8 @@ export default async function handler(req, res) {
       // Pone la cantidad inicial (mismo patrón que el resto de la app).
       const puesto = await shopifyGraphql(
         config,
-        `mutation($input: InventorySetQuantitiesInput!) {
-          inventorySetQuantities(input: $input) {
+        `mutation($input: InventorySetQuantitiesInput!, $key: String!) {
+          inventorySetQuantities(input: $input) @idempotent(key: $key) {
             userErrors { field message }
           }
         }`,
@@ -114,9 +115,9 @@ export default async function handler(req, res) {
           input: {
             reason: "correction",
             name: "available",
-            ignoreCompareQuantity: true,
-            quantities: [{ inventoryItemId, locationId: SHOPIFY_LOCATION_CLINICA, quantity: stockNum }],
+            quantities: [{ inventoryItemId, locationId: SHOPIFY_LOCATION_CLINICA, quantity: stockNum, changeFromQuantity: null }],
           },
+          key: randomUUID(),
         }
       );
       const errS = puesto?.inventorySetQuantities?.userErrors;

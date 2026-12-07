@@ -10,8 +10,8 @@
 // Shopify SIN seguimiento de inventario: entran a la app como tipo "servicio",
 // se pueden vender y acumular en Ventas/Reporte, pero nunca tocan el stock ni
 // aparecen en Pedidos. Los cursos de Thinkific se excluyen (se venden solos en
-// línea). Nota: el estado "No listado" en Shopify sigue siendo ACTIVE para la
-// API, así que un servicio oculto de la tienda en línea sí aparece en la app.
+// línea). Los "No listado" (ocultos de la tienda en línea) también se piden,
+// para que un servicio oculto siga apareciendo en la app.
 import { leerConfig, shopifyGraphql } from "./_shopify.js";
 
 // El estado de pedido vive como JSON en un metafield del producto.
@@ -37,7 +37,7 @@ export default async function handler(req, res) {
     const data = await shopifyGraphql(
       config,
       `query {
-        products(first: 250, sortKey: TITLE, query: "status:active") {
+        products(first: 250, sortKey: TITLE, query: "status:active,unlisted") {
           edges {
             node {
               id

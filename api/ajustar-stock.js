@@ -10,6 +10,7 @@
 // el ajuste se aplica en la ubicación que HOY tiene existencias del producto
 // (la de mayor cantidad). Si ninguna tiene, usamos "Clínica" (donde llega la
 // mercadería nueva). El stock que devolvemos es el TOTAL de todas las ubicaciones.
+import { randomUUID } from "node:crypto";
 import { leerConfig, shopifyGraphql } from "./_shopify.js";
 
 const SHOPIFY_LOCATION_CLINICA = "gid://shopify/Location/79362425046"; // Clínica
@@ -99,8 +100,8 @@ export default async function handler(req, res) {
 
     const data = await shopifyGraphql(
       config,
-      `mutation($input: InventoryAdjustQuantitiesInput!) {
-        inventoryAdjustQuantities(input: $input) {
+      `mutation($input: InventoryAdjustQuantitiesInput!, $key: String!) {
+        inventoryAdjustQuantities(input: $input) @idempotent(key: $key) {
           inventoryAdjustmentGroup { changes { name delta quantityAfterChange } }
           userErrors { field message }
         }
@@ -109,8 +110,9 @@ export default async function handler(req, res) {
         input: {
           reason: MOTIVOS[motivo] || "correction",
           name: "available",
-          changes: [{ delta: cambio, inventoryItemId: itemId, locationId: objetivo }],
+          changes: [{ delta: cambio, inventoryItemId: itemId, locationId: objetivo, changeFromQuantity: null }],
         },
+        key: randomUUID(),
       }
     );
 

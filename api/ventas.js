@@ -7,7 +7,8 @@
 //
 // Para que quepa todo sin toparse con el límite de tamaño de un metafield, las
 // ventas se guardan en UNA BOLSA POR MES: key "ventas_AAAA-MM" (ej "ventas_2026-09").
-// Cada mes es una lista pequeña; se pueden acumular años de meses sin problema.
+// Shopify limita cada bolsa a 128 KB, así que un mes grande se reparte en varias:
+// "ventas_2026-09", "ventas_2026-09_2", "ventas_2026-09_3"...
 //
 // Métodos:
 //   GET                                -> { ok, ventas: [...] } con TODO el historial
@@ -20,6 +21,11 @@ import { leerConfig, shopifyGraphql } from "./_shopify.js";
 
 const NAMESPACE = "inventario";
 const PREFIJO = "ventas_"; // las keys de las bolsas mensuales empiezan así
+const MAX_BYTES = 100000; // margen por debajo del límite de 128 KB
+const MAX_PARTES = 12; // partes que puede tener un mes
+
+const pesa = (ventas) => Buffer.byteLength(JSON.stringify(ventas));
+const keyParte = (mes, n) => (n === 1 ? mes : `${mes}_${n}`);
 
 // Devuelve la key de la bolsa mensual para una fecha ISO (ej "ventas_2026-09").
 function keyDelMes(fechaIso) {
@@ -63,29 +69,24 @@ async function leerTodasLasBolsas(config) {
   return bolsas;
 }
 
-// Lee una sola bolsa mensual por su key.
-async function leerBolsa(config, key) {
-  const data = await shopifyGraphql(
-    config,
-    `query {
-      currentAppInstallation {
-        metafield(namespace: "${NAMESPACE}", key: "${key}") { value }
-      }
-    }`,
-    {}
-  );
-  const raw = data?.currentAppInstallation?.metafield?.value;
-  if (!raw) return [];
-  try {
+// Lee todas las partes de un mes: { key -> [ventas] }.
+async function leerMes(config, mes) {
+  const campos = Array.from({ length: MAX_PARTES }, (_, i) =>
+    `p${i + 1}: metafield(namespace: "${NAMESPACE}", key: "${keyParte(mes, i + 1)}") { value }`
+  ).join(" ");
+  const data = await shopifyGraphql(config, `query { currentAppInstallation { ${campos} } }`, {});
+  const partes = {};
+  for (let n = 1; n <= MAX_PARTES; n++) {
+    const raw = data?.currentAppInstallation?.[`p${n}`]?.value;
+    if (!raw) continue;
     const parsed = JSON.parse(raw);
-    return Array.isArray(parsed) ? parsed : [];
-  } catch (err) {
-    return [];
+    if (Array.isArray(parsed)) partes[keyParte(mes, n)] = parsed;
   }
+  return partes;
 }
 
-// Guarda una bolsa mensual completa.
-async function guardarBolsa(config, ownerId, key, ventas) {
+// Guarda varias bolsas en una sola operación (se guardan todas o ninguna).
+async function guardarBolsas(config, ownerId, bolsas) {
   const data = await shopifyGraphql(
     config,
     `mutation($metafields: [MetafieldsSetInput!]!) {
@@ -95,19 +96,56 @@ async function guardarBolsa(config, ownerId, key, ventas) {
       }
     }`,
     {
-      metafields: [{
+      metafields: Object.entries(bolsas).map(([key, ventas]) => ({
         ownerId,
         namespace: NAMESPACE,
         key,
         type: "json",
         value: JSON.stringify(ventas),
-      }],
+      })),
     }
   );
   const errors = data?.metafieldsSet?.userErrors;
   if (errors && errors.length > 0) {
     throw new Error(errors.map((e) => e.message).join(", "));
   }
+}
+
+function primeraKeyLibre(mes, partes) {
+  for (let n = 1; n <= MAX_PARTES; n++) {
+    if (!(keyParte(mes, n) in partes)) return keyParte(mes, n);
+  }
+  throw new Error("El registro de este mes está lleno.");
+}
+
+// Reescribe una bolsa; si sigue siendo demasiado grande, reparte lo que sobra.
+async function reescribirBolsa(config, ownerId, key, ventas) {
+  const mes = key.slice(0, PREFIJO.length + 7);
+  const partes = await leerMes(config, mes);
+  const trozos = [[]];
+  for (const v of ventas) {
+    const actual = trozos[trozos.length - 1];
+    if (actual.length > 0 && pesa([...actual, v]) > MAX_BYTES) trozos.push([v]);
+    else actual.push(v);
+  }
+  const cambios = { [key]: trozos[0] };
+  partes[key] = trozos[0];
+  for (const trozo of trozos.slice(1)) {
+    const libre = primeraKeyLibre(mes, partes);
+    cambios[libre] = trozo;
+    partes[libre] = trozo;
+  }
+  await guardarBolsas(config, ownerId, cambios);
+}
+
+async function agregarVenta(config, ownerId, venta) {
+  const mes = keyDelMes(venta.fecha);
+  const partes = await leerMes(config, mes);
+  // Evita duplicados si el mismo aparato reintenta.
+  if (Object.values(partes).flat().some((v) => v.id === venta.id)) return;
+  const conEspacio = Object.keys(partes).find((k) => pesa([...partes[k], venta]) <= MAX_BYTES);
+  const key = conEspacio || primeraKeyLibre(mes, partes);
+  await guardarBolsas(config, ownerId, { [key]: [...(partes[key] || []), venta] });
 }
 
 export default async function handler(req, res) {
@@ -139,13 +177,7 @@ export default async function handler(req, res) {
           res.status(400).json({ ok: false, error: "Falta la venta a agregar." });
           return;
         }
-        const key = keyDelMes(venta.fecha);
-        const bolsa = await leerBolsa(config, key);
-        // Evita duplicados si el mismo aparato reintenta.
-        if (!bolsa.some((v) => v.id === venta.id)) {
-          bolsa.push(venta);
-          await guardarBolsa(config, ownerId, key, bolsa);
-        }
+        await agregarVenta(config, ownerId, venta);
         res.status(200).json({ ok: true });
         return;
       }
@@ -159,7 +191,7 @@ export default async function handler(req, res) {
         const bolsas = await leerTodasLasBolsas(config);
         for (const [key, ventas] of Object.entries(bolsas)) {
           if (ventas.some((v) => v.id === id)) {
-            await guardarBolsa(config, ownerId, key, ventas.filter((v) => v.id !== id));
+            await reescribirBolsa(config, ownerId, key, ventas.filter((v) => v.id !== id));
             break;
           }
         }

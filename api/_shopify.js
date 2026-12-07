@@ -3,7 +3,8 @@
 // El Client ID/Secret nunca llegan al navegador. Usa el "client credentials grant":
 // pide un token nuevo cuando lo necesita (dura 24h) y lo guarda en memoria.
 
-const API_VERSION = "2024-10";
+// Shopify retira cada versión al año: la 2026-10 vale hasta octubre de 2027.
+const API_VERSION = "2026-10";
 
 let cachedToken = null;
 let cachedTokenExpiresAt = 0;

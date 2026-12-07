@@ -25,10 +25,10 @@ export default async function handler(req, res) {
     if (nombre) {
       const data = await shopifyGraphql(
         config,
-        `mutation($input: ProductInput!) {
-          productUpdate(input: $input) { userErrors { field message } }
+        `mutation($product: ProductUpdateInput!) {
+          productUpdate(product: $product) { userErrors { field message } }
         }`,
-        { input: { id: shopifyProductId, title: nombre } }
+        { product: { id: shopifyProductId, title: nombre } }
       );
       const errors = data?.productUpdate?.userErrors;
       if (errors && errors.length > 0) {
