@@ -7,7 +7,10 @@
 //
 // Si el registro todavía no está configurado, respondemos ok:false sin romper
 // nada: la venta igual se guarda en el teléfono.
+import { autorizado } from "./_acceso.js";
+
 export default async function handler(req, res) {
+  if (!(await autorizado(req, res))) return;
   if (req.method !== "POST") {
     res.status(405).json({ ok: false, error: "Method not allowed" });
     return;

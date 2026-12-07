@@ -296,9 +296,11 @@ export default function App() {
         if (!data.ok || !Array.isArray(data.ventas)) return;
         setSales((locales) => {
           const idsRemotos = new Set(data.ventas.map((v) => v.id));
-          const soloLocales = locales.filter((v) => !idsRemotos.has(v.id));
-          // Sube al cajón compartido las ventas que solo existían en este aparato.
-          soloLocales.forEach((v) => guardarVentaCompartida("agregar", { venta: v }));
+          const canceladas = new Set(data.canceladas || []);
+          const soloLocales = locales.filter((v) => !idsRemotos.has(v.id) && !canceladas.has(v.id));
+          // Sube al cajón compartido las ventas que solo existían en este aparato,
+          // una por una para que no se pisen entre sí.
+          soloLocales.reduce((antes, v) => antes.then(() => guardarVentaCompartidaAsync("agregar", { venta: v })), Promise.resolve());
           const combinadas = [...data.ventas, ...soloLocales];
           combinadas.sort((a, b) => Date.parse(b.fecha) - Date.parse(a.fecha));
           return combinadas;
@@ -579,7 +581,7 @@ export default function App() {
     // Deja constancia de la cancelación en el registro seguro (Google Sheets).
     enviarAlRegistro({ accion: "cancelacion", ...venta, total });
     // Quita la venta del cajón compartido en Shopify (todos los aparatos).
-    guardarVentaCompartida("cancelar", { id: venta.id });
+    guardarVentaCompartida("cancelar", { id: venta.id, definitivo: true });
 
     if (venta.tipo === "producto" && (venta.inventoryItemId || venta.shopifyVariantId)) {
       try {
@@ -642,6 +644,45 @@ export default function App() {
       if (l.ventaId || l.tipo !== "producto") continue;
       ajustes.push({ productoId: l.productoId, shopifyVariantId: l.shopifyVariantId, inventoryItemId: l.inventoryItemId, delta: -Number(l.cantidad) });
     }
+    // 2) Primero se guarda la cuenta en el registro compartido, todo de una vez.
+    // Si falla, no se toca el stock y la cuenta queda como estaba.
+    const primera = cuentaOriginal[0];
+    const ticketId = primera.ticketId || Date.now();
+    // Ids nuevos: los de la versión anterior quedan anotados como cancelados.
+    const base = Date.now() * 1000;
+    const ventasFinales = nuevasLineas.map((l, i) => ({
+      id: base + i,
+      ticketId,
+      productoId: l.productoId,
+      nombre: l.nombre,
+      cantidad: Number(l.cantidad) || 1,
+      precio: Number(l.precio) || 0,
+      metodoPago: primera.metodoPago,
+      canal: primera.canal || "Presencial",
+      fecha: primera.fecha,
+      cliente,
+      vendedor: cliente,
+      tipo: l.tipo,
+      shopifyVariantId: l.shopifyVariantId || null,
+      inventoryItemId: l.inventoryItemId || null,
+    }));
+
+    let guardado = false;
+    try {
+      const resp = await fetch("/api/ventas", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ accion: "reemplazar", ids: [...idsOriginales], ventas: ventasFinales }),
+      });
+      guardado = (await resp.json()).ok;
+    } catch (err) {}
+    if (!guardado) {
+      mostrarAviso("No se pudo guardar el cambio. La cuenta quedó como estaba; inténtalo de nuevo.", "error");
+      return;
+    }
+    setSales((prev) => [...ventasFinales, ...prev.filter((s) => !idsOriginales.has(s.id))]);
+
+    // 3) Y después se ajusta el stock en Shopify por la diferencia.
     for (const a of ajustes) {
       if (!a.delta) continue;
       // Actualiza primero en la app (como el resto de la app), para que se vea
@@ -661,34 +702,6 @@ export default function App() {
         }
       } catch (err) {}
     }
-
-    // 2) Quita del cajón compartido TODAS las ventas viejas de esta cuenta...
-    for (const v of cuentaOriginal) {
-      guardarVentaCompartida("cancelar", { id: v.id });
-    }
-
-    // 3) ...y guarda la cuenta actualizada completa, con el mismo ticketId.
-    const primera = cuentaOriginal[0];
-    const ticketId = primera.ticketId || Date.now();
-    const ventasFinales = nuevasLineas.map((l, i) => ({
-      id: ticketId * 1000 + i,
-      ticketId,
-      productoId: l.productoId,
-      nombre: l.nombre,
-      cantidad: Number(l.cantidad) || 1,
-      precio: Number(l.precio) || 0,
-      metodoPago: primera.metodoPago,
-      canal: primera.canal || "Presencial",
-      fecha: primera.fecha,
-      cliente,
-      vendedor: cliente,
-      tipo: l.tipo,
-      shopifyVariantId: l.shopifyVariantId || null,
-      inventoryItemId: l.inventoryItemId || null,
-    }));
-
-    setSales((prev) => [...ventasFinales, ...prev.filter((s) => !idsOriginales.has(s.id))]);
-    ventasFinales.forEach((v) => guardarVentaCompartida("agregar", { venta: v }));
 
     const total = ventasFinales.reduce((s, v) => s + v.precio * v.cantidad, 0);
     enviarAlRegistro({ accion: "edicion_cuenta", ticketId, cliente, total });

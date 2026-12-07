@@ -14,9 +14,15 @@
 //   GET                                -> { ok, ventas: [...] } con TODO el historial
 //   POST { accion:"agregar", venta }   -> añade una venta a la bolsa de su mes
 //   POST { accion:"cancelar", id }     -> quita una venta por id (busca en todos los meses)
+//   POST { accion:"reemplazar", ids, ventas } -> quita esos ids y guarda las
+//        ventas nuevas en UNA sola operación (editar una cuenta)
+//
+// Los ids cancelados quedan anotados en "canceladas", para que otro aparato que
+// todavía tenga la venta vieja guardada no la vuelva a subir.
 //
 // La app además guarda cada venta en el teléfono (respaldo sin conexión) y en la
 // hoja de Google (historial permanente completo, aparte).
+import { autorizado } from "./_acceso.js";
 import { leerConfig, shopifyGraphql } from "./_shopify.js";
 
 const NAMESPACE = "inventario";
@@ -26,6 +32,8 @@ const MAX_PARTES = 12; // partes que puede tener un mes
 
 const pesa = (ventas) => Buffer.byteLength(JSON.stringify(ventas));
 const keyParte = (mes, n) => (n === 1 ? mes : `${mes}_${n}`);
+const KEY_CANCELADAS = "canceladas";
+const MAX_CANCELADAS = 4000;
 
 // Devuelve la key de la bolsa mensual para una fecha ISO (ej "ventas_2026-09").
 function keyDelMes(fechaIso) {
@@ -118,27 +126,48 @@ function primeraKeyLibre(mes, partes) {
   throw new Error("El registro de este mes está lleno.");
 }
 
-// Reescribe una bolsa; si sigue siendo demasiado grande, reparte lo que sobra.
-async function reescribirBolsa(config, ownerId, key, ventas) {
-  const mes = key.slice(0, PREFIJO.length + 7);
-  const partes = await leerMes(config, mes);
-  const trozos = [[]];
-  for (const v of ventas) {
-    const actual = trozos[trozos.length - 1];
-    if (actual.length > 0 && pesa([...actual, v]) > MAX_BYTES) trozos.push([v]);
-    else actual.push(v);
+async function leerCanceladas(config) {
+  const data = await shopifyGraphql(
+    config,
+    `query { currentAppInstallation { metafield(namespace: "${NAMESPACE}", key: "${KEY_CANCELADAS}") { value } } }`,
+    {}
+  );
+  const raw = data?.currentAppInstallation?.metafield?.value;
+  return raw ? JSON.parse(raw) : [];
+}
+
+async function reemplazarVentas(config, ownerId, ids, ventas, anotar = true) {
+  const quitar = new Set(ids);
+  const bolsas = await leerTodasLasBolsas(config);
+  const cambios = {};
+  for (const [key, lista] of Object.entries(bolsas)) {
+    if (lista.some((v) => quitar.has(v.id))) cambios[key] = lista.filter((v) => !quitar.has(v.id));
   }
-  const cambios = { [key]: trozos[0] };
-  partes[key] = trozos[0];
-  for (const trozo of trozos.slice(1)) {
-    const libre = primeraKeyLibre(mes, partes);
-    cambios[libre] = trozo;
-    partes[libre] = trozo;
+  const todas = { ...bolsas, ...cambios };
+  for (const venta of ventas) {
+    if (Object.values(todas).some((lista) => lista.some((v) => v.id === venta.id))) continue;
+    const mes = keyDelMes(venta.fecha);
+    const delMes = Object.keys(todas).filter((k) => k === mes || k.startsWith(`${mes}_`));
+    const key = delMes.find((k) => pesa([...todas[k], venta]) <= MAX_BYTES) || primeraKeyLibre(mes, todas);
+    cambios[key] = todas[key] = [...(todas[key] || []), venta];
   }
-  await guardarBolsas(config, ownerId, cambios);
+  // Una bolsa antigua que siga pasada de tamaño se reparte antes de guardar.
+  for (const key of Object.keys(cambios)) {
+    const mes = key.slice(0, PREFIJO.length + 7);
+    while (pesa(cambios[key]) > MAX_BYTES && cambios[key].length > 1) {
+      const sobra = cambios[key].at(-1);
+      cambios[key] = todas[key] = cambios[key].slice(0, -1);
+      const delMes = Object.keys(todas).filter((k) => k !== key && (k === mes || k.startsWith(`${mes}_`)));
+      const destino = delMes.find((k) => pesa([...todas[k], sobra]) <= MAX_BYTES) || primeraKeyLibre(mes, todas);
+      cambios[destino] = todas[destino] = [...(todas[destino] || []), sobra];
+    }
+  }
+  if (anotar) cambios[KEY_CANCELADAS] = [...(await leerCanceladas(config)), ...ids].slice(-MAX_CANCELADAS);
+  if (Object.keys(cambios).length > 0) await guardarBolsas(config, ownerId, cambios);
 }
 
 async function agregarVenta(config, ownerId, venta) {
+  if ((await leerCanceladas(config)).includes(venta.id)) return;
   const mes = keyDelMes(venta.fecha);
   const partes = await leerMes(config, mes);
   // Evita duplicados si el mismo aparato reintenta.
@@ -149,6 +178,7 @@ async function agregarVenta(config, ownerId, venta) {
 }
 
 export default async function handler(req, res) {
+  if (!(await autorizado(req, res))) return;
   const config = leerConfig();
   if (!config) {
     res.status(200).json({ ok: false, error: "Shopify no está configurado todavía (faltan variables de entorno en el servidor)." });
@@ -160,7 +190,7 @@ export default async function handler(req, res) {
       const bolsas = await leerTodasLasBolsas(config);
       const todas = Object.values(bolsas).flat();
       todas.sort((a, b) => Date.parse(b.fecha) - Date.parse(a.fecha));
-      res.status(200).json({ ok: true, ventas: todas });
+      res.status(200).json({ ok: true, ventas: todas, canceladas: await leerCanceladas(config) });
       return;
     }
 
@@ -187,19 +217,25 @@ export default async function handler(req, res) {
           res.status(400).json({ ok: false, error: "Falta el id de la venta a cancelar." });
           return;
         }
-        // Busca en qué bolsa mensual está esa venta y solo reescribe esa.
-        const bolsas = await leerTodasLasBolsas(config);
-        for (const [key, ventas] of Object.entries(bolsas)) {
-          if (ventas.some((v) => v.id === id)) {
-            await reescribirBolsa(config, ownerId, key, ventas.filter((v) => v.id !== id));
-            break;
-          }
-        }
+        // "definitivo" lo manda la app nueva; una versión vieja todavía abierta usa
+        // "cancelar" también al editar y vuelve a guardar el mismo id.
+        await reemplazarVentas(config, ownerId, [id], [], req.body.definitivo === true);
         res.status(200).json({ ok: true });
         return;
       }
 
-      res.status(400).json({ ok: false, error: "Acción no válida (agregar o cancelar)." });
+      if (accion === "reemplazar") {
+        const { ids, ventas } = req.body;
+        if (!Array.isArray(ids) || !Array.isArray(ventas) || ventas.some((v) => v?.id == null)) {
+          res.status(400).json({ ok: false, error: "Faltan las ventas a reemplazar." });
+          return;
+        }
+        await reemplazarVentas(config, ownerId, ids, ventas);
+        res.status(200).json({ ok: true });
+        return;
+      }
+
+      res.status(400).json({ ok: false, error: "Acción no válida (agregar, cancelar o reemplazar)." });
       return;
     }
 

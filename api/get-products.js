@@ -12,6 +12,7 @@
 // aparecen en Pedidos. Los cursos de Thinkific se excluyen (se venden solos en
 // línea). Los "No listado" (ocultos de la tienda en línea) también se piden,
 // para que un servicio oculto siga apareciendo en la app.
+import { autorizado } from "./_acceso.js";
 import { leerConfig, shopifyGraphql } from "./_shopify.js";
 
 // El estado de pedido vive como JSON en un metafield del producto.
@@ -27,6 +28,7 @@ function parsePedido(valor) {
 }
 
 export default async function handler(req, res) {
+  if (!(await autorizado(req, res))) return;
   const config = leerConfig();
   if (!config) {
     res.status(500).json({ ok: false, error: "Shopify no está configurado todavía (faltan variables de entorno en el servidor)." });

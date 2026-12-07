@@ -1,9 +1,11 @@
 // Fija el stock de una variante en una ubicación. Recibe el ID de la VARIANTE y
 // resuelve aquí el "inventory item", que es el que Shopify necesita.
+import { autorizado } from "./_acceso.js";
 import { randomUUID } from "node:crypto";
 import { leerConfig, shopifyGraphql } from "./_shopify.js";
 
 export default async function handler(req, res) {
+  if (!(await autorizado(req, res))) return;
   if (req.method !== "POST") {
     res.status(405).json({ ok: false, error: "Method not allowed" });
     return;

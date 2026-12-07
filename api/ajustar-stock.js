@@ -10,6 +10,7 @@
 // el ajuste se aplica en la ubicación que HOY tiene existencias del producto
 // (la de mayor cantidad). Si ninguna tiene, usamos "Clínica" (donde llega la
 // mercadería nueva). El stock que devolvemos es el TOTAL de todas las ubicaciones.
+import { autorizado } from "./_acceso.js";
 import { randomUUID } from "node:crypto";
 import { leerConfig, shopifyGraphql } from "./_shopify.js";
 
@@ -25,6 +26,7 @@ const MOTIVOS = {
 };
 
 export default async function handler(req, res) {
+  if (!(await autorizado(req, res))) return;
   if (req.method !== "POST") {
     res.status(405).json({ ok: false, error: "Method not allowed" });
     return;

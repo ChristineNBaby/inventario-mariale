@@ -10,9 +10,11 @@
 //                          (hastaFecha) o sin fecha = "hasta confirmación"
 //   - accion "descartado": quitarlo de "por pedir" aunque tenga stock bajo
 //   - accion "quitar":     sacarlo de la lista (borra el estado)
+import { autorizado } from "./_acceso.js";
 import { leerConfig, shopifyGraphql } from "./_shopify.js";
 
 export default async function handler(req, res) {
+  if (!(await autorizado(req, res))) return;
   if (req.method !== "POST") {
     res.status(405).json({ ok: false, error: "Method not allowed" });
     return;

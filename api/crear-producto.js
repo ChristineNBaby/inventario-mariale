@@ -11,6 +11,7 @@
 // Un "servicio" (consulta, terapia…) se crea SIN seguimiento de inventario.
 //
 // Body: { nombre, precio, tipo: "producto"|"servicio", stock }
+import { autorizado } from "./_acceso.js";
 import { randomUUID } from "node:crypto";
 import { leerConfig, shopifyGraphql } from "./_shopify.js";
 
@@ -18,6 +19,7 @@ const SHOPIFY_LOCATION_CLINICA = "gid://shopify/Location/79362425046"; // Clíni
 const SHOPIFY_PUBLICATION_TIENDA_ONLINE = "gid://shopify/Publication/131335258326"; // Tienda online
 
 export default async function handler(req, res) {
+  if (!(await autorizado(req, res))) return;
   if (req.method !== "POST") {
     res.status(405).json({ ok: false, error: "Method not allowed" });
     return;

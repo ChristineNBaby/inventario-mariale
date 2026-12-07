@@ -1,9 +1,11 @@
 // Actualiza el NOMBRE y/o PRECIO de un producto que YA EXISTE en Shopify. El
 // STOCK se corrige aparte con /api/ajustar-stock (que ya sabe manejar las dos
 // ubicaciones con un delta). Este endpoint solo toca lo que realmente cambió.
+import { autorizado } from "./_acceso.js";
 import { leerConfig, shopifyGraphql } from "./_shopify.js";
 
 export default async function handler(req, res) {
+  if (!(await autorizado(req, res))) return;
   if (req.method !== "POST") {
     res.status(405).json({ ok: false, error: "Method not allowed" });
     return;
