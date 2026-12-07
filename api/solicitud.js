@@ -13,6 +13,19 @@
 // Body: { nombre, correo, telefono, comentarios, items: [{ variantId, cantidad }] }
 import { leerConfig, shopifyGraphql } from "./_shopify.js";
 
+// Cierre de fin de año del apotecario online: del 22 de diciembre de 2026 al
+// 4 de enero de 2027 (inclusive, hora de Guatemala). Se reabre el 5 de enero.
+const CIERRE_APOTECARIO = { desde: "2026-12-22", hasta: "2027-01-04" };
+const MENSAJE_CIERRE =
+  "El apotecario online está cerrado por vacaciones del 22 de diciembre al 4 de enero. " +
+  "Puedes enviar tu solicitud a partir del 5 de enero. ¡Gracias por tu paciencia!";
+
+function apotecarioCerrado(ahora = new Date()) {
+  // Fecha de hoy en Guatemala (UTC-6) como "AAAA-MM-DD".
+  const hoy = new Date(ahora.getTime() - 6 * 60 * 60 * 1000).toISOString().slice(0, 10);
+  return hoy >= CIERRE_APOTECARIO.desde && hoy <= CIERRE_APOTECARIO.hasta;
+}
+
 const ORIGENES_PERMITIDOS = [
   "https://drmarialerivers.com",
   "https://www.drmarialerivers.com",
@@ -38,6 +51,11 @@ export default async function handler(req, res) {
   }
   if (req.method !== "POST") {
     res.status(405).json({ ok: false, error: "Method not allowed" });
+    return;
+  }
+
+  if (apotecarioCerrado()) {
+    res.status(200).json({ ok: false, cerrado: true, error: MENSAJE_CIERRE });
     return;
   }
 

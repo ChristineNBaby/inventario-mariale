@@ -928,6 +928,12 @@ export default function App() {
       <header className="px-5 pt-6 pb-4 border-b border-[#E4DFCE] bg-[#F7F4EC] sticky top-0 z-10">
         <p className="text-xs tracking-widest text-[#6B4E71] font-semibold uppercase">Dra. Mariale Rivers</p>
         <h1 className="font-serif text-2xl font-bold mt-1">Inventario · Clínica</h1>
+        {new Date() < new Date("2027-01-05T00:00:00-06:00") && (
+          <div className="mt-3 rounded-xl border border-[#E4DFCE] bg-white px-3 py-2 text-xs text-[#6B4E71]">
+            <span className="font-semibold">Cierre de fin de año:</span> la clínica cierra del 18 de diciembre al 4 de enero y
+            el apotecario online del 22 de diciembre al 4 de enero. Se reabre el 5 de enero.
+          </div>
+        )}
         <div className="flex gap-4 mt-3 text-sm flex-wrap">
           <div className="flex items-center gap-1.5">
             <DollarSign className="w-4 h-4 text-[#4B6B4F]" />
