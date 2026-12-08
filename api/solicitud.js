@@ -13,11 +13,11 @@
 // Body: { nombre, correo, telefono, comentarios, items: [{ variantId, cantidad }] }
 import { leerConfig, shopifyGraphql } from "./_shopify.js";
 
-// Cierre de fin de año del apotecario online: del 22 de diciembre de 2026 al
+// Cierre de fin de año del apotecario online: del 21 de diciembre de 2026 al
 // 4 de enero de 2027 (inclusive, hora de Guatemala). Se reabre el 5 de enero.
-const CIERRE_APOTECARIO = { desde: "2026-12-22", hasta: "2027-01-04" };
+const CIERRE_APOTECARIO = { desde: "2026-12-21", hasta: "2027-01-04" };
 const MENSAJE_CIERRE =
-  "El apotecario online está cerrado por vacaciones del 22 de diciembre al 4 de enero. " +
+  "El apotecario online está cerrado por vacaciones del 21 de diciembre al 4 de enero. " +
   "Puedes enviar tu solicitud a partir del 5 de enero. ¡Gracias por tu paciencia!";
 
 function apotecarioCerrado(ahora = new Date()) {

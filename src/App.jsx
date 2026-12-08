@@ -931,7 +931,7 @@ export default function App() {
         {new Date() < new Date("2027-01-05T00:00:00-06:00") && (
           <div className="mt-3 rounded-xl border border-[#E4DFCE] bg-white px-3 py-2 text-xs text-[#6B4E71]">
             <span className="font-semibold">Cierre de fin de año:</span> la clínica cierra del 18 de diciembre al 4 de enero y
-            el apotecario online del 22 de diciembre al 4 de enero. Se reabre el 5 de enero.
+            el apotecario online del 21 de diciembre al 4 de enero. Se reabre el 5 de enero.
           </div>
         )}
         <div className="flex gap-4 mt-3 text-sm flex-wrap">
